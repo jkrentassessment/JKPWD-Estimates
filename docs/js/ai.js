@@ -193,14 +193,16 @@ A.run = async function ({ db, llm, text, place, web, carriagePct = 10, batch = 1
   const { model, wanted } = A.assemble(db, plan, answers);
   if (wanted.length) {
     if (!web) wanted.forEach(w => model.notes.push(`${w.it.short}: needs a market price. Internet search was not used, so enter the rate.`));
-    else for (const [n, w] of wanted.entries()) {
+    else for (let n = 0, off = ''; n < wanted.length; n++) {
+      const w = wanted[n];
+      if (off) { model.notes.push(`${w.it.short}: internet price not obtained (${off}). Enter the rate.`); continue; }
       if (n >= 10) { model.notes.push(`${w.it.short}: needs a market price (search limit reached). Enter the rate.`); continue; }
       log(`Searching the internet for: ${w.it.short}…`);
       try {
         const r = await llm(A.pricePrompt(w.desc, w.unit, place), { search: true });
         if (!r.searched) throw new Error('this engine did not search the internet');
         A.applyQuotes(model, w.it, w.desc, w.unit, A.readQuotes(A.parseJSON(r.text), r.sources), r.sources, carriagePct);
-      } catch (e) { model.notes.push(`${w.it.short}: internet price not obtained (${e.message}). Enter the rate.`); }
+      } catch (e) { if (e.noSearch) off = e.message; model.notes.push(`${w.it.short}: internet price not obtained (${e.message}). Enter the rate.`); }
     }
   }
   return { plan, model };
@@ -216,17 +218,28 @@ A.applyQuotes = function (model, it, desc, unit, quotes, sources, carriagePct) {
 };
 
 /* ---------- engines ---------- */
-A.gemini = function (key, model, fetcher) {
+A.GEMINI = 'gemini-3.5-flash-lite';
+A.gemini = function (key, model, fetcher, onModel) {
   const f = fetcher || ((...a) => fetch(...a));
-  return async (prompt, o = {}) => {
+  const ask = async (prompt, o = {}, retried) => {
     const body = { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0.2 } };
     if (o.search) body.tools = [{ google_search: {} }]; else body.generationConfig.responseMimeType = 'application/json';
     const r = await f(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(r.status === 429 ? 'free limit reached; wait a minute or try tomorrow' : (j.error && j.error.message) || 'Gemini returned error ' + r.status);
+    if (!r.ok) {
+      const msg = (j.error && j.error.message) || '';
+      // Google retires models: take the replacement it names (or our current default) and try once more
+      if (!retried && /no longer available|is not found|has been (shut down|deprecated|retired)/i.test(msg)) {
+        const named = (msg.match(/use (?:models\/)?(gemini-[a-z0-9.-]*[a-z0-9])/i) || [])[1], next = named || A.GEMINI;
+        if (next !== model) { model = next; if (onModel) onModel(next); return ask(prompt, o, true); }
+      }
+      if (o.search && [400, 403, 429].includes(r.status)) throw Object.assign(new Error('this key or model has no web search available (Google gives none on the free tier for current models)'), { noSearch: true });
+      throw new Error(r.status === 429 ? 'free limit reached; wait a minute or try tomorrow' : msg || 'Gemini returned error ' + r.status);
+    }
     const c = (j.candidates || [])[0] || {}, g = c.groundingMetadata || {};
     return { text: ((c.content || {}).parts || []).map(p => p.text || '').join(''), sources: (g.groundingChunks || []).map(x => x.web).filter(Boolean), searched: !!((g.groundingChunks || []).length || (g.webSearchQueries || []).length) };
   };
+  return (prompt, o) => ask(prompt, o);
 };
 A.geminiModels = async function (key, fetcher) {
   const r = await (fetcher || fetch)('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key } });

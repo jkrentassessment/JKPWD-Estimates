@@ -355,12 +355,14 @@ function help() {
 /* ================= describe your work ================= */
 const AI = window.AIEngine;
 const draft = { text: '', title: '', office: '', place: '' };
-const cfg = Object.assign({ provider: 'free', gmodel: 'gemini-2.5-flash', web: true, base: 'https://openrouter.ai/api/v1', omodel: 'openrouter/free', remember: false, keys: {} }, load('jkest.engine', {}));
+const cfg = Object.assign({ provider: 'free', gmodel: AI.GEMINI, web: false, base: 'https://openrouter.ai/api/v1', omodel: 'openrouter/free', remember: false, keys: {} }, load('jkest.engine', {}));
+// settings saved before Google closed gemini-2.5-flash to new keys
+if (cfg.gmodel === 'gemini-2.5-flash') { cfg.gmodel = AI.GEMINI; cfg.web = false; }
 const storeCfg = () => save('jkest.engine', Object.assign({}, cfg, { keys: cfg.remember ? cfg.keys : {} }));
 function engine() {
   const p = cfg.provider, key = cfg.keys[p] || '';
   if (p === 'free') return { name: 'free AI (no key)', ready: true, searches: false, batch: 5, llm: log => AI.free({ log }) };
-  if (p === 'gemini') return { name: 'Google Gemini ' + cfg.gmodel, ready: !!key, searches: !!key && cfg.web, why: 'Paste your free Gemini key first.', llm: () => AI.gemini(key, cfg.gmodel) };
+  if (p === 'gemini') return { name: 'Google Gemini ' + cfg.gmodel, ready: !!key, searches: !!key && cfg.web, why: 'Paste your free Gemini key first.', llm: log => AI.gemini(key, cfg.gmodel, null, m => { cfg.gmodel = m; storeCfg(); const el = $('[data-c=gmodel]'); if (el) el.value = m; log(`Google has retired that model. Switched to ${m}.`); }) };
   if (p === 'openai') return { name: cfg.omodel, ready: !!key && !!cfg.base && !!cfg.omodel, searches: false, why: 'Fill in the service address, model and key first.', llm: () => AI.openai(cfg.base, key, cfg.omodel) };
   return { name: p === 'app' ? 'Gemini app' : 'copy and paste', ready: true, searches: false, manual: true };
 }
@@ -376,7 +378,7 @@ function aiPage() {
   <div class="card"><h3>Engine</h3><div class="fields"><label>AI service<select data-c="provider">${opts.map(o => `<option value="${o[0]}" ${p === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select></label>
   ${p === 'gemini' ? inp('key', 'Gemini API key', cfg.keys.gemini || '', 'type="password" autocomplete="off"') + `<label>Model<input data-c="gmodel" value="${esc(cfg.gmodel)}" list="gm"><datalist id="gm"></datalist></label>` : ''}
   ${p === 'openai' ? inp('base', 'Service address', cfg.base) + inp('omodel', 'Model', cfg.omodel) + inp('key', 'API key', cfg.keys.openai || '', 'type="password" autocomplete="off"') : ''}</div>
-  ${p === 'gemini' ? `<p class="row pg"><label class="chk"><input type="checkbox" data-c="web" ${cfg.web ? 'checked' : ''}> Search the internet for bought-out items</label><button type="button" class="sm" id="lm">Test key and list models</button></p><p class="note">Get a free key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">aistudio.google.com/apikey</a>. The free tier has daily limits, and Google may use free-tier text to improve its products, so leave out anything confidential. In December 2026 Google listed free web search only for its Gemini 2.5 Flash models; if your model cannot search, those rates are left for you to enter.</p>` : ''}
+  ${p === 'gemini' ? `<p class="row pg"><label class="chk"><input type="checkbox" data-c="web" ${cfg.web ? 'checked' : ''}> Search the internet for bought-out items</label><button type="button" class="sm" id="lm">Test key and list models</button></p><p class="note">Get a free key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">aistudio.google.com/apikey</a>. The free tier has daily limits, and Google may use free-tier text to improve its products, so leave out anything confidential. As of December 2026 Google gives no free web search with its current models, so leave the search box unticked unless your key has paid or credit billing. Bought-out items are then left for you to price.</p>` : ''}
   ${p === 'openai' ? '<p class="note">These services frame the estimate but this site does not use their web search, so bought-out items are left for you to price.</p>' : ''}
   ${p === 'app' ? '<p class="note">Uses the Gemini you already pay for, with no key. Press "Frame the estimate", copy each request into Gemini and paste its answer back (two rounds). Ask it to search the web for prices of bought-out items, and check every link it gives.</p>' : ''}
   ${p === 'gemini' ? '<p class="note">With Google AI Pro or Ultra you can claim monthly Google Cloud credits in AI Studio and use them on a paid API key. The subscription alone does not pay for API calls. Never share your key.</p>' : ''}
@@ -391,7 +393,7 @@ function aiPage() {
     if (k === 'key') cfg.keys[cfg.provider] = el.value.trim(); else cfg[k] = el.type === 'checkbox' ? el.checked : el.value.trim();
     storeCfg(); if (k === 'provider') { read(); aiPage(); }
   });
-  if ($('#lm')) $('#lm').onclick = async () => { try { const l = await AI.geminiModels(cfg.keys.gemini || ''); $('#gm').innerHTML = l.map(m => `<option value="${esc(m)}">`).join(''); if (!l.includes(cfg.gmodel) && l.length) { cfg.gmodel = l.find(m => /2\.5-flash$/.test(m)) || l.find(m => /flash/.test(m)) || l[0]; $('[data-c=gmodel]').value = cfg.gmodel; storeCfg(); } tell(`The key works. ${l.length} models are available. Selected: ${cfg.gmodel}.`); } catch (e) { tell(e.message === 'Failed to fetch' ? 'Google could not be reached from here.' : e.message); } };
+  if ($('#lm')) $('#lm').onclick = async () => { try { const l = await AI.geminiModels(cfg.keys.gemini || ''); $('#gm').innerHTML = l.map(m => `<option value="${esc(m)}">`).join(''); if (!l.includes(cfg.gmodel) && l.length) { cfg.gmodel = l.find(m => m === AI.GEMINI) || l.find(m => /flash/.test(m)) || l[0]; $('[data-c=gmodel]').value = cfg.gmodel; storeCfg(); } tell(`The key works. ${l.length} models are available. Selected: ${cfg.gmodel}.`); } catch (e) { tell(e.message === 'Failed to fetch' ? 'Google could not be reached from here.' : e.message); } };
   $('#gen').onclick = async () => {
     read(); const say = (m, bad) => { const l = $('#log'); if (l) l.insertAdjacentHTML('beforeend', `<div class="${bad ? 'err' : 'note'}">${esc(m)}</div>`); };
     $('#log').innerHTML = '';
