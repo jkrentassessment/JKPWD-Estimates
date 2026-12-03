@@ -49,7 +49,6 @@ A.parseJSON = function (text) {
 const str = (v, n = 300) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 const arr = v => Array.isArray(v) ? v : [];
 const numOr = v => { if (v === null || v === undefined || v === '') return null; const x = Number(v); return isFinite(x) && Math.abs(x) < 1e7 ? x : null; };
-const clip = d => d.length <= 230 ? d : d.slice(0, 110) + ' … ' + d.slice(-115);
 
 /* ---------- step 1: plan ---------- */
 A.planPrompt = function (db, text, place) {
@@ -88,12 +87,14 @@ A.candidates = function (db, item) {
     basic: item.materials.length ? A.searchBasic(db, item.materials, 8) : []
   };
 };
-A.selectPrompt = function (db, plan, items, text, place) {
+A.selectPrompt = function (db, plan, items, text, place, o = {}) {
+  const keep = o.keep || 10, cut = o.cut || 230;
+  const short = d => d.length <= cut ? d : d.slice(0, Math.floor(cut * 0.47)) + ' … ' + d.slice(-Math.floor(cut * 0.5));
   const blocks = items.map(i => {
     const c = A.candidates(db, i);
-    return `ITEM ${i.id}: ${i.need} (expected unit ${i.unit})\n` + c.sor.map(s => `  SOR ${s[0]} | ${s[2]} | ${clip(s[1])}`).join('\n') +
-      (c.market.length ? '\n' + c.market.map(m => `  MARKET ${m.c} | ${m.u} | ${clip(m.d)}`).join('\n') : '') +
-      (c.basic.length ? '\n' + c.basic.map(b => `  BASIC ${b[0]} | ${b[2]} | ${b[1].slice(0, 100)}`).join('\n') : '');
+    return `ITEM ${i.id}: ${i.need} (expected unit ${i.unit})\n` + c.sor.slice(0, keep).map(s => `  SOR ${s[0]} | ${s[2]} | ${short(s[1])}`).join('\n') +
+      (c.market.length ? '\n' + c.market.map(m => `  MARKET ${m.c} | ${m.u} | ${short(m.d)}`).join('\n') : '') +
+      (c.basic.length ? '\n' + c.basic.slice(0, keep).map(b => `  BASIC ${b[0]} | ${b[2]} | ${b[1].slice(0, 100)}`).join('\n') : '');
   }).join('\n\n');
   return `You are completing a detailed estimate for J&K PW(R&B).
 
@@ -110,7 +111,7 @@ Choose "use":
  "web"      - a bought-out item that needs a current market price: give "web":{"item":"exact specification","unit":".."}.
 Never write rates.
 Measurements: "rows" is a list; each row is {"d":"location","f":factor or null,"n":number,"L":length m,"W":width m,"T":height/thickness m}. Quantity = product of the non-null values; use f = -1 for deductions. The product MUST be in the unit of the chosen code (for sqm leave one dimension null; for m give only L; for kg put kg per unit in f; for "each" give only n; if the unit is per 100 sqm or 1000 nos, scale with f).
-Check the geometry before answering: trench, bed concrete and excavation widths must include BOTH wall thicknesses (plus working space where needed); two-sided members need n = 2; excavation depth includes the bed thickness; take the same wall and bed sizes in every item.
+Check the geometry before answering: trench, bed concrete and excavation widths must include BOTH wall thicknesses (plus working space where needed); two-sided members need n = 2; excavation depth includes the bed thickness; take the same wall and bed sizes in every item. Use the sizes given in WORK exactly: the clear depth of a drain is the height of its walls above the bed.
 Set "exc": true on excavation items and "fill": true on items filling back the excavated earth.
 
 ${blocks}
@@ -167,6 +168,16 @@ A.readQuotes = function (j, sources) {
   }).filter(q => q.price > 0 && q.url).slice(0, 4); // a price with no web address is not accepted
 };
 
+/* as many items as fit within the longest request the engine accepts; shorter code lists before fewer items */
+A.fit = function (db, plan, items, text, place, max) {
+  const make = (n, o) => ({ n, prompt: A.selectPrompt(db, plan, items.slice(0, n), text, place, o) });
+  let g = make(items.length);
+  if (!max || g.prompt.length <= max) return g;
+  for (let n = items.length; n >= Math.min(3, items.length); n--) { g = make(n, { keep: 7, cut: 170 }); if (g.prompt.length <= max) return g; }
+  for (let n = Math.min(2, items.length); n >= 1; n--) { g = make(n, { keep: 7, cut: 170 }); if (g.prompt.length <= max) return g; }
+  return make(1, { keep: 4, cut: 120 });
+};
+
 /* ---------- the whole run ---------- */
 A.run = async function ({ db, llm, text, place, web, carriagePct = 10, batch = 12, log = () => {} }) {
   log('Understanding the work and listing the items…');
@@ -174,9 +185,10 @@ A.run = async function ({ db, llm, text, place, web, carriagePct = 10, batch = 1
   const items = plan.sections.flatMap(s => s.items);
   log(`${items.length} items planned. Searching the schedule and taking out quantities…`);
   const answers = [];
-  for (let i = 0; i < items.length; i += batch) {
-    if (items.length > batch) log(`Measuring items ${i + 1} to ${Math.min(i + batch, items.length)}…`);
-    answers.push(A.parseJSON((await llm(A.selectPrompt(db, plan, items.slice(i, i + batch), text, place), {})).text));
+  for (let i = 0, g; i < items.length; i += g.n) {
+    g = A.fit(db, plan, items.slice(i, i + batch), text, place, llm.maxPrompt);
+    if (g.n < items.length) log(`Measuring items ${i + 1} to ${i + g.n}…`);
+    answers.push(A.parseJSON((await llm(g.prompt, {})).text));
   }
   const { model, wanted } = A.assemble(db, plan, answers);
   if (wanted.length) {
@@ -256,7 +268,7 @@ A.free = function (o = {}) {
         if (!r.ok) throw new Error(p.name + ' answered with error ' + r.status);
         const j = await r.json(), text = (((j.choices || [])[0] || {}).message || {}).content || '';
         A.parseJSON(text); // an answer that cannot be read counts as a failure
-        llm.used.add(p.name);
+        llm.used.add(p.name); p.bad = 0;
         return { text, sources: [], searched: false };
       } catch (e) { p.bad++; p.until = now() + 15000; last = e.message || String(e); log(`${p.name} did not give a usable answer. Trying another…`); }
       finally { if (timer) clearTimeout(timer); }
@@ -264,6 +276,7 @@ A.free = function (o = {}) {
     throw new Error('the free AI services are not answering just now (' + last + '). Try again in a few minutes, or choose another engine');
   };
   llm.used = new Set();
+  llm.maxPrompt = 15500; // the spare service refuses requests over 16,000 characters
   return llm;
 };
 if (typeof module !== 'undefined') module.exports = A; else root.AIEngine = A;
