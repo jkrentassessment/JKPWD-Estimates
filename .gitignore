@@ -1,0 +1,4 @@
+build/*.json
+build/out.txt
+node_modules/
+__pycache__/
