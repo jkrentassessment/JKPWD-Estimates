@@ -843,6 +843,205 @@ const reroof = {
     return { sections: b.secs, facts: [['Sheeted area', round(2 * (L + 2 * o) * slope) + ' sqm']], per: ['per sqm of plan area', L * B] };
   }
 };
+/* =====================================================================
+   REPAIRS & RENOVATION
+   ===================================================================== */
+const repaint = {
+  id: 'paint', name: 'Painting & minor repairs', icon: 'brush', blurb: 'Repainting of rooms, external walls, wood work and CGI roof, with plaster patch repairs.',
+  groups: [
+    { title: 'Rooms', fields: [NUM('n', 'Number of similar rooms', 4), F('L', 'Room length', '4.5'), F('B', 'Room width', '3.6'), F('H', 'Room height', '3.3'), NUM('doors', 'Doors in all (shutters)', 4), F('dw', 'Door width', '1.0'), F('dh', 'Door height', '2.1'), NUM('wins', 'Windows in all', 8), F('ww', 'Window width', '1.5'), F('wh', 'Window height', '1.35'), CHK('ceil', 'Include ceilings', true)] },
+    { title: 'Interior work', fields: [SEL('in', 'Wall finish', [['13.116', 'Oil bound washable distemper'], ['13.106', 'Plastic emulsion paint'], ['13.96.1', 'White washing'], ['none', 'None']]), CHK('scrape', 'Scrape old finish first', true), CHK('putty', 'Wall putty 1 mm', false), NUM('patch', 'Plaster patch repair (% of wall area)', 5)] },
+    { title: 'Exterior, wood work & roof', fields: [F('elen', 'External wall length to paint (0 = none)', '30'), F('eh', 'External height', '3.9'), SEL('ex', 'External paint', [['13.119.1', 'Acrylic smooth exterior paint'], ['13.117.2', 'Water proof cement paint']]), CHK('wood', 'Enamel paint on doors and windows', true), F('roofA', 'CGI roof to be painted - sloping length (0 = none)', '0'), F('roofB', 'CGI roof - total sloping width', '9')] }
+  ],
+  build(p) {
+    const b = Builder(), n = +p.n || 0, L = E.len(p.L), B = E.len(p.B), H = E.len(p.H), nd = +p.doors || 0, nw = +p.wins || 0, dw = E.len(p.dw), dh = E.len(p.dh), ww = E.len(p.ww), wh = E.len(p.wh);
+    const walls = [R('Walls (perimeter x height)', n, round(2 * (L + B)), null, H), ded('doors', nd, dw, null, dh), ded('windows', nw, ww, null, wh)];
+    const all = CHKv(p.ceil) ? walls.concat([R('Ceilings', n, L, B)]) : walls;
+    const wallA = Math.max(0, vol(walls)), patch = round(wallA * (+p.patch || 0) / 100);
+    const el = E.len(p.elen) || 0, ext = el ? [R('External walls', 1, el, null, E.len(p.eh))] : [];
+    b.sec('REPAIRS');
+    if (patch) b.S('14.1.2', 'Patch repair to plaster', [R('Patches (' + p.patch + '% of wall area)', null, null, null, null, patch)]);
+    if (p.in !== 'none') {
+      b.sec('INTERNAL FINISHING');
+      if (CHKv(p.scrape)) b.S(p.in === '13.96.1' ? '13.97' : '13.100', 'Scraping old finish', all);
+      if (CHKv(p.putty)) b.S('13.88.1', 'Wall putty 1 mm', all);
+      b.S(p.in, 'Painting walls' + (CHKv(p.ceil) ? ' and ceilings' : ''), all);
+    }
+    if (el) { b.sec('EXTERNAL FINISHING'); if (CHKv(p.scrape)) b.S('13.100', 'Scraping old external paint', ext); b.S(p.ex, 'External painting', ext); }
+    if (CHKv(p.wood)) { b.sec('WOOD WORK'); b.S('13.107', 'Enamel paint on doors and windows', [R('Door shutters, both faces', nd, dw, null, dh, 2.4), R('Windows, both faces incl. frames', nw, ww, null, wh, 1.8)]); }
+    const ra = E.len(p.roofA) || 0;
+    if (ra) { b.sec('CGI ROOF'); b.S('13.101', 'Repainting of G.S. sheet roof', [R('Roof surface', 1, ra, E.len(p.roofB))]); }
+    return { sections: b.secs, facts: [['Rooms', n], ['Internal area', round(Math.max(0, vol(all))) + ' sqm']] };
+  }
+};
+const flooring = {
+  id: 'floor', name: 'Flooring replacement', icon: 'tiles', blurb: 'Dismantling of old floor, concrete base and new tile or cement concrete flooring.',
+  groups: [
+    { title: 'Area', fields: [NUM('n', 'Number of similar rooms', 2), F('L', 'Room length', '5'), F('B', 'Room width', '4')] },
+    { title: 'Work', fields: [SEL('old', 'Existing floor to dismantle', [['15.23.2', 'Tiles, 25 to 40 mm thick'], ['15.23.1', 'Tiles, 10 to 25 mm thick'], ['cc', 'Cement concrete floor'], ['none', 'Nothing to dismantle']]), F('oldt', 'Old concrete thickness', '0.075', 'len', { show: p => p.old === 'cc' }), F('base', 'New base concrete 1:4:8 (0 = none)', '0'),
+      SEL('floor', 'New flooring', [['11.52.2', 'Vitrified tiles 600x600'], ['11.50.2', 'Ceramic glazed tiles'], ['11.3.2', 'CC 1:2:4 flooring 40 mm'], ['11.3.3', 'CC 1:2:4 flooring 50 mm'], ['11.60', 'Crazy ceramic tile flooring']]), CHK('skirt', 'Vitrified tile skirting', true, { show: p => p.floor === '11.52.2' })] }
+  ],
+  build(p) {
+    const b = Builder(), n = +p.n || 0, L = E.len(p.L), B = E.len(p.B), base = E.len(p.base) || 0, area = [R('Rooms', n, L, B)];
+    b.sec('DISMANTLING & BASE');
+    if (p.old === 'cc') b.S('15.2.1', 'Demolishing old concrete floor', [R('Old floor', n, L, B, E.len(p.oldt))]);
+    else if (p.old !== 'none') b.S(p.old, 'Dismantling old tile floor', area);
+    if (base) b.S('4.4.7', 'CC 1:4:8 base', [R('Base', n, L, B, base)]);
+    b.sec('NEW FLOORING');
+    b.S(p.floor, 'New flooring', area);
+    if (p.floor === '11.52.2' && CHKv(p.skirt)) b.S('11.56.2', 'Vitrified tile skirting 100 mm', [R('Perimeter x 0.10', n, round(2 * (L + B)), null, 0.1)]);
+    return { sections: b.secs, facts: [['Floor area', round(n * L * B) + ' sqm']], per: ['per sqm', n * L * B] };
+  }
+};
+const ceiling = {
+  id: 'ceil', name: 'Ceiling (Khatamband / false)', icon: 'ceiling', blurb: 'Khatamband, timber plank, gypsum board, POP or grid tile ceiling.',
+  groups: [{ title: 'Ceiling', fields: [NUM('n', 'Number of similar rooms', 1), F('L', 'Room length', '5'), F('B', 'Room width', '4'),
+    SEL('type', 'Type of ceiling', [['12.71.1', 'Khatamband - Changez Khani'], ['12.71.2', 'Khatamband - Chaar Gul'], ['12.71.3', 'Khatamband - Chaar Phool'], ['12.71.4', 'Khatamband - Pahal Gardan'], ['12.71.5', 'Khatamband - Dawaz-dal-i-girde'], ['12.71.6', 'Khatamband - Paanch Murabah'], ['12.34.5', 'Timber plank ceiling (budloo / fir)'], ['12.62.1', 'Gypsum board on G.I. frame'], ['12.64.3', 'Tile ceiling on G.I. grid (595 x 595)'], ['12.47.2', 'Plaster of Paris tile ceiling with M.S. frame']]),
+    SEL('frame', 'Wooden frame', [['9.4.6', 'Budloo / fir wood'], ['9.4.7', 'Treated hollock wood']], '9.4.6', { show: p => /^12\.(71|34)/.test(p.type) })] }],
+  build(p) {
+    const b = Builder(), n = +p.n || 0, L = E.len(p.L), B = E.len(p.B);
+    if (/^12\.(71|34)/.test(p.type)) {
+      b.sec('FRAME WORK');
+      b.S(p.frame, 'Wooden ceiling frame', [R('Main members 50 x 75 @ 0.6 m c/c', n * (Math.ceil(B / 0.6) + 1), L, 0.05, 0.075), R('Cross members 50 x 75 @ 1.2 m c/c', n * (Math.ceil(L / 1.2) + 1), B, 0.05, 0.075)]);
+    }
+    b.sec('CEILING');
+    b.S(p.type, 'Ceiling', [R('Rooms', n, L, B)]);
+    return { sections: b.secs, facts: [['Ceiling area', round(n * L * B) + ' sqm']], per: ['per sqm', n * L * B] };
+  }
+};
+const terrace = {
+  id: 'wproof', name: 'Roof terrace treatment', icon: 'drop', blurb: 'Water proofing of flat RCC roofs: liquid membrane, bitumen felt or mud phaska with tiles.',
+  groups: [{ title: 'Terrace', fields: [F('L', 'Length', '12'), F('B', 'Width', '9'), F('up', 'Upturn along parapet (0 = none)', '0.3'), F('old', 'Old mud phaska to remove - thickness (0 = none)', '0'),
+    SEL('t', 'New treatment', [['23.18', 'Elastomeric liquid membrane (3 coats)'], ['23.8.1', 'Bitumen felt, four courses'], ['12.25.1', 'Mud phaska with brick tiles'], ['12.27', 'Brick tiles in cement mortar']])] }],
+  build(p) {
+    const b = Builder(), L = E.len(p.L), B = E.len(p.B), up = E.len(p.up) || 0, old = E.len(p.old) || 0;
+    if (old) { b.sec('DISMANTLING'); b.S('15.27', 'Removing old mud phaska', [R('Terrace', 1, L, B, old)]); }
+    b.sec('WATER PROOFING');
+    const rows = [R('Terrace', 1, L, B)];
+    if (up && /^23\./.test(p.t)) rows.push(R('Upturn along parapet', 1, round(2 * (L + B)), null, up));
+    b.S(p.t, 'Roof treatment', rows);
+    return { sections: b.secs, facts: [['Terrace area', round(L * B) + ' sqm']], per: ['per sqm of terrace', L * B] };
+  }
+};
+const dismantle = {
+  id: 'dism', name: 'Dismantling works', icon: 'hammer', blurb: 'Demolition of brick work, concrete, R.C.C., plaster, CGI roofing, doors and windows.',
+  groups: [{ title: 'Quantities (enter 0 where not needed)', fields: [NUM('bl', 'Brick walls - length (m)', 10), NUM('bh', 'Brick walls - height (m)', 3), NUM('bt', 'Brick walls - thickness (m)', 0.23), NUM('rcc', 'R.C.C. work (cum)', 2), NUM('cc', 'Cement concrete 1:3:6 or richer (cum)', 0), NUM('pl', 'Old plaster (sqm)', 0), NUM('gs', 'G.S. sheet roofing (sqm)', 0), NUM('dr', 'Doors / windows up to 3 sqm (nos)', 4)] }],
+  build(p) {
+    const b = Builder(), q = k => +p[k] || 0, one = (d, v) => [R(d, null, null, null, null, v)];
+    b.sec('DISMANTLING');
+    b.S('15.7.4', 'Demolishing brick work in cement mortar', [R('Walls', 1, q('bl'), q('bt'), q('bh'))]);
+    b.S('15.3', 'Demolishing R.C.C. work', one('R.C.C. as measured', q('rcc')));
+    b.S('15.2.1', 'Demolishing cement concrete', one('Concrete as measured', q('cc')));
+    b.S('15.56', 'Dismantling old plaster', one('Plaster as measured', q('pl')));
+    b.S('15.28.1', 'Dismantling G.S. sheet roofing', one('Roofing as measured', q('gs')));
+    b.S('15.12.1', 'Dismantling doors and windows', [R('Doors and windows', q('dr'))]);
+    return { sections: b.secs, facts: [] };
+  }
+};
+
+/* =====================================================================
+   STEEL, FENCING, STEPS, ROAD SAFETY
+   ===================================================================== */
+const shed = {
+  id: 'shed', name: 'Steel shed (CGI roof)', icon: 'shed', blurb: 'Parking, store or work shed: footings, steel columns, tubular trusses, CGI sheets and floor.',
+  groups: [
+    { title: 'Shed', fields: [F('L', 'Length', '12'), F('B', 'Width (span)', '6'), F('H', 'Eaves height', '3.0'), F('rise', 'Roof rise', '1.2'), F('over', 'Eaves overhang', '0.45'), F('sp', 'Column spacing along length', '3.0')] },
+    { title: 'Steel & sheets', fields: [NUM('col', 'Column section weight (kg per m)', 14.9), NUM('trkg', 'Trusses & purlins (kg per sqm of plan)', 14), SEL('sheet', 'Sheet gauge', [['12.1.5', '0.63 mm G.S. sheet'], ['12.1.4', '0.80 mm G.S. sheet'], ['12.1.6', '0.50 mm G.S. sheet']]), F('side', 'Side sheeting height on 3 sides (0 = none)', '0')] },
+    { title: 'Foundation & floor', fields: [...excFields, F('fs', 'Footing size (square)', '0.9'), F('ft', 'Footing thickness', '0.3'), F('fd', 'Foundation depth', '1.0'), NUM('kg', 'Steel in footings and pedestals (kg/cum)', 80), F('floor', 'CC 1:2:4 floor thickness (0 = none)', '0.1')] }
+  ],
+  build(p) {
+    const b = Builder(), L = E.len(p.L), B = E.len(p.B), H = E.len(p.H), rise = E.len(p.rise), o = E.len(p.over), sp = E.len(p.sp), fs = E.len(p.fs), ft = E.len(p.ft), fd = E.len(p.fd), side = E.len(p.side) || 0, fl = E.len(p.floor) || 0;
+    const nc = 2 * (Math.ceil(L / sp - 1e-9) + 1), Lr = L + 2 * o, slope = Math.sqrt((B / 2 + o) ** 2 + (rise * (B / 2 + o) / (B / 2)) ** 2), ped = Math.max(fd - 0.1 - ft, 0) + 0.15;
+    b.sec('EARTH WORK');
+    excavate(b, p, 'Excavation for column footings', [R('Footing pits', nc, round(fs + 0.3), round(fs + 0.3), fd)], fd);
+    b.sec('FOOTINGS');
+    b.S('4.4.7', 'CC 1:4:8 bed', [R('Below footings', nc, round(fs + 0.15), round(fs + 0.15), 0.1)]);
+    const foot = [R('Footings', nc, fs, fs, ft)], pr = [R('Pedestals', nc, 0.3, 0.3, round(ped))];
+    conc(b, p, 'footing', 'plinth', 'in footings', foot); conc(b, p, 'column', 'plinth', 'in pedestals', pr);
+    b.S('5.9.1', 'Shuttering - footings', [R('Sides', nc, round(4 * fs), null, ft)]);
+    b.S('5.9.6', 'Shuttering - columns', [R('Pedestals', nc, 1.2, null, round(ped))]);
+    steel(b, 'plinth', 'Reinforcement Fe-500D', [['Footings and pedestals', vol(foot) + vol(pr), +p.kg]]);
+    b.sec('STEEL WORK & ROOFING');
+    b.S('10.2.2', 'Structural steel columns and base plates', [R('Columns x kg/m', nc, H, null, null, +p.col), R('Base plates 250 x 250 x 10', nc, null, null, null, 4.9)]);
+    b.S('10.16.3', 'Tubular steel trusses and purlins', [R('Plan area incl. overhang x kg/sqm', 1, round(Lr), round(B + 2 * o), null, +p.trkg)]);
+    b.S(p.sheet, 'Corrugated G.S. sheet roofing', [R('Two slopes', 2, round(Lr), round(slope))]);
+    b.S(p.sheet === '12.1.4' ? '12.4.1' : p.sheet === '12.1.6' ? '12.4.3' : '12.4.2', 'G.S. sheet ridge', [R('Ridge', 1, round(Lr))]);
+    b.S(p.sheet === '12.1.4' ? '12.7.1' : '12.7.2', 'G.S. sheet eaves gutter', [R('Both eaves', 2, round(Lr))]);
+    if (side) b.S(p.sheet, 'G.S. sheet side cladding', [R('Back wall', 1, L, null, side), R('Two ends', 2, B, null, side)]);
+    b.S('13.61', 'Painting on G.S. sheets', [R('Roof', 2, round(Lr), round(slope)), side ? R('Cladding', 1, round(L + 2 * B), null, side) : null]);
+    if (fl) { b.sec('FLOOR'); b.N('NS-1', 'Stone soling under floor', [R('Floor', 1, L, B, 0.15)]); b.S('4.4.7', 'CC 1:4:8 under floor', [R('Floor', 1, L, B, 0.075)]); b.S('4.4.3', 'CC 1:2:4 floor', [R('Floor', 1, L, B, fl)]); }
+    b.sec('BACKFILLING');
+    b.S('2.11', 'Back filling around footings', [R('Pits', nc, round(fs + 0.3), round(fs + 0.3), fd), ded('bed', nc, round(fs + 0.15), round(fs + 0.15), 0.1), ded('footings', nc, fs, fs, ft), ded('pedestals', nc, 0.3, 0.3, round(Math.max(ped - 0.15, 0)))], { fill: 1 });
+    return { sections: b.secs, facts: [['Plan area', round(L * B) + ' sqm'], ['Columns', nc]], per: ['per sqm of plan area', L * B] };
+  }
+};
+const fence = {
+  id: 'fence', name: 'Fencing (chain link / barbed wire)', icon: 'mesh', blurb: 'Angle iron posts in concrete with chain link fabric or barbed wire.',
+  groups: [
+    { title: 'Fence', fields: [F('len', 'Length of fencing', '100'), SEL('type', 'Type', [['16.25.1', 'G.I. chain link 50 mm mesh, 4 mm wire'], ['16.25.2', 'PVC coated chain link 50 mm mesh'], ['16.26', 'G.I. chain link 25 mm mesh, 3 mm wire'], ['barbed', 'Barbed wire only']]), F('H', 'Fence height above ground', '1.8'), F('sp', 'Post spacing', '2.5'),
+      NUM('lines', 'Barbed wire lines (horizontal)', 3), NUM('pkg', 'Post angle weight (kg per m, 65x65x6 = 5.8)', 5.8)] },
+    { title: 'Foundation', fields: [...excFields, F('pit', 'Pit size (square)', '0.45'), F('pd', 'Pit depth', '0.6')] }
+  ],
+  build(p) {
+    const b = Builder(), len = E.len(p.len), H = E.len(p.H), sp = E.len(p.sp), pit = E.len(p.pit), pd = E.len(p.pd), np = Math.ceil(len / sp - 1e-9) + 1, struts = (Math.floor(np / 15) + 2) * 2, lines = +p.lines || 0;
+    b.sec('EARTH WORK');
+    excavate(b, p, 'Excavation for post pits', [R('Posts', np, pit, pit, pd), R('Struts', struts, pit, pit, pd)], pd);
+    b.sec('POSTS');
+    b.S('4.4.5', 'CC 1:3:6 post blocks', [R('Posts', np, pit, pit, pd), R('Struts', struts, pit, pit, pd)]);
+    b.S('10.2.2', 'Angle iron posts and struts', [R('Posts (height + embedment) x kg/m', np, round(H + pd), null, null, +p.pkg), R('Struts x kg/m', struts, round(1.2 * H + pd), null, null, +p.pkg)]);
+    b.S('13.70.1', 'Enamel paint on posts and struts', [R('Posts (girth 0.26)', np, 0.26, null, H), R('Struts (girth 0.26)', struts, 0.26, null, round(1.2 * H))]);
+    b.sec('FENCING');
+    if (p.type !== 'barbed') b.S(p.type, 'Chain link fabric', [R('Fabric', 1, len, null, H)]);
+    if (lines) b.S('16.22.1', 'Barbed wire fencing', [R('Horizontal lines (total length of wire)', lines, len)]);
+    return { sections: b.secs, facts: [['Length', len + ' m'], ['Posts', np], ['Struts', struts]], per: ['per running metre', len] };
+  }
+};
+const steps = {
+  id: 'steps', name: 'Steps / approach stairs', icon: 'stairs', blurb: 'Cement concrete steps on ground with soling, shuttering and tubular steel railing.',
+  groups: [{ title: 'Flight', fields: [NUM('n', 'Number of steps', 20), F('w', 'Width', '1.5'), F('tr', 'Tread', '0.3'), F('ri', 'Riser', '0.15'), F('waist', 'Concrete slab below steps', '0.1'), F('land', 'Total length of landings (0 = none)', '1.5'), F('sol', 'Stone soling thickness (0 = none)', '0.15')] },
+    { title: 'Railing & excavation', fields: [NUM('rails', 'Sides with railing (0, 1 or 2)', 2), NUM('rkg', 'Railing weight (kg per m)', 9), ...excFields] }],
+  build(p) {
+    const b = Builder(), n = +p.n || 0, w = E.len(p.w), tr = E.len(p.tr), ri = E.len(p.ri), t = E.len(p.waist), land = E.len(p.land) || 0, sol = E.len(p.sol) || 0;
+    const slope = round(n * Math.sqrt(tr * tr + ri * ri)), total = round(slope + land);
+    b.sec('EARTH WORK');
+    excavate(b, p, 'Excavation for steps', [R('Bed of flight and landings', 1, total, round(w + 0.15), round(t + sol))], t + sol);
+    b.sec('STEPS');
+    if (sol) b.N('NS-1', 'Stone soling under steps', [R('Bed', 1, total, w, sol)]);
+    const conc1 = [R('Slab below steps', 1, slope, w, t), R('Step wedges (half of tread x riser)', n, w, tr, ri, 0.5), land ? R('Landings', 1, land, w, t) : null].filter(Boolean);
+    b.S('4.7.2', 'CC 1:2:4 in steps and landings', conc1);
+    b.S('4.6.2', 'Shuttering - steps', [R('Risers', n, w, null, ri), R('Sides of slab', 2, total, null, round(t + ri / 2))]);
+    const rails = +p.rails || 0;
+    if (rails) { b.sec('RAILING'); b.S('10.26.2', 'Tubular steel railing', [R('Railing x kg/m', rails, total, null, null, +p.rkg)]); b.S('13.70.1', 'Enamel paint on railing', [R('Railing (length x 1 m)', rails, total, null, 1, 0.5)]); }
+    return { sections: b.secs, facts: [['Total rise', round(n * ri) + ' m'], ['Length on slope', total + ' m']], per: ['per step', n] };
+  }
+};
+const safety = {
+  id: 'safety', name: 'Road parapets & markings', icon: 'sign', blurb: 'Roadside parapet blocks, road marking lines and retro reflective sign boards.',
+  groups: [
+    { title: 'Parapets', fields: [F('len', 'Road length needing parapets (0 = none)', '100'), F('bl', 'Length of each parapet block', '1.5'), F('gap', 'Gap between blocks', '1.5'), F('h', 'Height above ground', '0.6'), F('t', 'Thickness', '0.45'), F('fd', 'Foundation depth', '0.45'), SEL('mat', 'Material', [['stone', 'Random rubble masonry'], ['cc', 'Cement concrete 1:3:6']]), SEL('stone', 'Stone source', STONE, 'Quarry stone', { show: p => p.mat === 'stone' }), ...excFields] },
+    { title: 'Markings & signs', fields: [F('mlen', 'Road length to mark (0 = none)', '1000'), NUM('mlines', 'Number of lines', 3), F('mw', 'Line width', '0.1'), NUM('tri', 'Triangular warning sign boards', 4), NUM('circ', 'Circular regulatory sign boards', 2)] }
+  ],
+  build(p) {
+    const b = Builder(), len = E.len(p.len) || 0, bl = E.len(p.bl), gap = E.len(p.gap), h = E.len(p.h), t = E.len(p.t), fd = E.len(p.fd), nb = len ? Math.floor((len + gap) / (bl + gap) + 1e-9) : 0;
+    if (nb) {
+      b.sec('EARTH WORK');
+      excavate(b, p, 'Excavation for parapet blocks', [R('Blocks', nb, round(bl + 0.15), round(t + 0.15), fd)], fd);
+      b.sec('PARAPETS');
+      const rows = [R('Blocks incl. foundation', nb, bl, t, round(h + fd))];
+      if (p.mat === 'stone') { b.S('7.1.1 [' + p.stone + ']', 'Stone masonry in parapet foundation', [R('Below ground', nb, bl, t, fd)]); b.S('7.2.1 [' + p.stone + ']', 'Stone masonry in parapets', [R('Above ground', nb, bl, t, h)]); b.S('13.42.1', 'Flush pointing', [R('Faces', 2 * nb, bl, null, h)]); }
+      else { b.S('4.5.5', 'CC 1:3:6 parapet blocks', rows); b.S('5.9.2', 'Shuttering - parapets', [R('Faces', 2 * nb, bl, null, round(h + fd)), R('Ends', 2 * nb, t, null, round(h + fd))]); }
+      b.S('13.117.1', 'Painting parapets', [R('Faces', 2 * nb, bl, null, h), R('Top', nb, bl, t), R('Ends', 2 * nb, t, null, h)]);
+      b.S('2.11', 'Back filling', [R('Working space', nb, round(bl + 0.15), round(t + 0.15), fd), ded('blocks below ground', nb, bl, t, fd)], { fill: 1 });
+    }
+    const ml = E.len(p.mlen) || 0;
+    b.sec('MARKINGS & SIGNS');
+    if (ml) b.S('16.56.1', 'Road marking paint', [R('Lines', +p.mlines || 0, ml, E.len(p.mw))]);
+    b.S('16.66.2', 'Triangular retro reflective sign boards', [R('Boards', +p.tri || 0)]);
+    b.S('16.66.1', 'Circular retro reflective sign boards', [R('Boards', +p.circ || 0)]);
+    return { sections: b.secs, facts: [['Parapet blocks', nb]] };
+  }
+};
+
 const custom = {
   id: 'custom', name: 'Frame any estimate', icon: 'plus', blurb: 'Start blank and pick any JKSOR, analysed or market item, with your own measurements.',
   groups: [{ title: 'Start', fields: [F('sec', 'First section heading', 'CIVIL WORKS', 'text')] }],
@@ -850,7 +1049,7 @@ const custom = {
 };
 
 const aiWork = { id: 'ai', name: 'Described work (AI framed)', hidden: true, icon: 'plus', blurb: '', groups: [{ title: 'Description given', fields: [{ k: 'text', label: 'Work described', type: 'text', def: '' }, { k: 'place', label: 'Location', type: 'text', def: '' }, { k: 'engine', label: 'Engine used', type: 'text', def: '' }] }], build: () => ({ sections: [], facts: [] }) };
-E.STRUCTURES = [loadBearing, framed, rwall, drain, bwall, slabCulvert, pipeCulvert, lane, road, septic, tank, reroof, custom, aiWork];
+E.STRUCTURES = [loadBearing, framed, rwall, drain, bwall, slabCulvert, pipeCulvert, lane, road, safety, septic, tank, shed, reroof, repaint, flooring, ceiling, terrace, fence, steps, dismantle, custom, aiWork];
 E.byId = id => E.STRUCTURES.find(s => s.id === id);
 E.defaults = s => { const p = {}; s.groups.forEach(g => g.fields.forEach(f => p[f.k] = f.def)); return p; };
 E.validate = function (s, p) {

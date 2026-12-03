@@ -27,7 +27,8 @@ const ICON = {
   house: 'M4 22V11l10-8 10 8v11zM11 22v-7h6v7', frame: 'M5 24V4h18v20M5 11h18M5 18h18M14 4v20', wall: 'M4 24h20M7 24l3-20h6l5 20M9 17h10M10 11h8',
   drain: 'M3 7h5v15h12V7h5M8 14c3-2 4 2 6 0s3 2 6 0', fence: 'M3 23h22M5 23V6M14 23V6M23 23V6M5 10h18M5 17h18', culvert: 'M2 8h24M5 8v16M23 8v16M9 24v-7a5 5 0 0 1 10 0v7',
   pipe: 'M2 7h24M14 24a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM14 21a4 4 0 1 0 0-8', lane: 'M8 3L3 25M20 3l5 22M14 4v4M14 12v4M14 20v4', road: 'M3 25L11 3h6l8 22M14 7v3M14 14v3M14 21v3',
-  septic: 'M3 9h22v15H3zM8 9V4h4v5M3 15c4-3 7 3 11 0s7 3 11 0', tank: 'M5 6h18v18H5zM5 12h18M9 3h10', roof: 'M2 17L14 5l12 12M7 15v9M21 15v9M10 13l8 0M14 5v19', plus: 'M14 5v18M5 14h18'
+  septic: 'M3 9h22v15H3zM8 9V4h4v5M3 15c4-3 7 3 11 0s7 3 11 0', tank: 'M5 6h18v18H5zM5 12h18M9 3h10', roof: 'M2 17L14 5l12 12M7 15v9M21 15v9M10 13l8 0M14 5v19', plus: 'M14 5v18M5 14h18',
+  brush: 'M5 5h16v6H5zM21 8h3v7H13v4M11 19h4v6h-4z', tiles: 'M4 4h9v9H4zM15 4h9v9h-9zM4 15h9v9H4zM15 15h9v9h-9z', ceiling: 'M3 6h22M7 6v5M14 6v5M21 6v5M3 11h22M5 23h18', drop: 'M14 4s7 8 7 13a7 7 0 0 1-14 0c0-5 7-13 7-13z', hammer: 'M5 9l6-5 6 6-5 5zM13 13l10 11', shed: 'M2 12l12-7 12 7M5 11v13M23 11v13M14 6v4', mesh: 'M4 6v18M24 6v18M4 9l20 12M24 9L4 21M4 9h20', stairs: 'M3 24h5v-5h5v-5h5V9h5V4h2', sign: 'M14 4l10 16H4zM14 20v5M14 10v4'
 };
 const svg = n => `<svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${ICON[n]}"/></svg>`;
 
@@ -58,7 +59,7 @@ const keep = () => { if (model && !save('jkest.current', model) && !keep.told) {
 /* ================= home ================= */
 function home() {
   const saved = load('jkest.saved', []);
-  page(`<h2>Quick calculators</h2><p>For common structures, where you only want to type the sizes.</p><div class="grid">${E.STRUCTURES.filter(s => !s.hidden).map(s => `<a class="tile" href="#new-${s.id}">${svg(s.icon)}<h3>${esc(s.name)}</h3><p>${esc(s.blurb)}</p></a>`).join('')}</div>
+  page(`<h2>Quick calculators</h2><p>Where you only want to type the sizes. No AI and no key needed.</p><div class="grid">${E.STRUCTURES.filter(s => !s.hidden).map(s => `<a class="tile" href="#new-${s.id}">${svg(s.icon)}<h3>${esc(s.name)}</h3><p>${esc(s.blurb)}</p></a>`).join('')}</div>
   <div class="card"><h2>Saved estimates</h2>${saved.length ? `<div class="tw"><table><tr><th>Name of work</th><th>Type</th><th>Saved on</th><th>Amount (Rs.)</th><th></th></tr>${saved.map((s, i) => `<tr><td>${esc(s.model.title)}</td><td>${esc(E.byId(s.model.id)?.name)}</td><td>${esc(s.at)}</td><td class="n">${money(s.total, 0)}</td><td class="c"><button class="sm" data-open="${i}">Open</button> <button class="sm x" data-del="${i}">Delete</button></td></tr>`).join('')}</table></div>` : '<p>Nothing saved yet. Estimates you save stay in this browser.</p>'}
   <p class="row"><label class="btn" style="flex-direction:row;color:var(--g)">Open a backup file<input type="file" id="imp" accept=".json" class="hide"></label></p></div>`,
     `<div class="hero"><div class="wrap"><h1>Frame <em>any estimate</em></h1><p>Describe the work in your own words. The engine lists the items, takes out the quantities and picks the rates while you watch, from JKSOR 2022 and Binder rate analysis.</p>
