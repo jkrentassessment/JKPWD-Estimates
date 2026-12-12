@@ -44,6 +44,10 @@ async function boot() {
   try { DB.an = (await analyses()).a; } catch (e) { console.warn(e); }
   addEventListener('hashchange', route); route();
 }
+let EXTRA = null, extraMeta = {};
+const loadExtra = async () => { if (!EXTRA) EXTRA = await fetch('data/extra.json').then(r => { if (!r.ok) throw new Error('extra'); return r.json(); }); return EXTRA; };
+/* master database rows: [code, description, unit, rate]; the code is made unique so that Add picks the right row */
+const extraList = () => { const seen = {}; extraMeta = {}; return (EXTRA || []).map((x, i) => { let code = x[6] || 'MD' + (i + 1); if (seen[code]) code += '/' + (++seen[code]); else seen[code] = 1; extraMeta[code] = { desc: x[0], n: x[2], lo: x[4], hi: x[5], sor: x[6] }; return [code, x[0] + (x[2] > 1 ? '  [median of ' + x[2] + ' entries; usual range ' + money(x[4]) + ' to ' + money(x[5]) + ']' : ''), x[1], x[3]]; }); };
 async function analyses() { if (!AN) AN = await fetch('data/analysis.json').then(r => r.json()); return AN; }
 
 function route() {
@@ -252,46 +256,50 @@ const SRC = {
   N: { name: 'Non-SOR analyses', list: () => Object.entries(Object.assign({}, E.NS, own.ns)).map(([k, d]) => [k, d.d, d.u, E.analyse(d, DB).rate]).concat(RAW.ra.map(r => ['Sample ' + r.c, r.d, r.u, r.r])) },
   M: { name: 'Market rates', list: () => Object.values(DB.market).map(m => [m.c, m.d, m.u, E.round(m.r)]) },
   B: { name: 'Binder basic rates', list: () => RAW.basic.map(b => [b[0], b[1], b[2], b[3]]) },
+  X: { name: 'Master database (extra items)', list: extraList },
   C: { name: 'Carriage', list: () => RAW.carriage.map(c => [c[0], c[1] + (c[0].startsWith('1.1') ? ' (mechanical, 5 km rate)' : ' (manual, first 50 m)'), c[3], c[2][c[0].startsWith('1.1') ? 4 : 0]]) }
 };
 function search(list, q, ch) {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   return list.filter(x => (!ch || x[0].split('.')[0] === ch) && words.every(w => (x[0] + ' ' + x[1]).toLowerCase().includes(w) ));
 }
-function browser(root, src, onPick) {
-  root.innerHTML = `<div class="row pg"><input id="q" style="max-width:420px" placeholder="Search words or code, e.g. random rubble 1:6" aria-label="Search">${src === 'S' ? `<select id="ch" style="max-width:340px" aria-label="Sub head"><option value="">All sub heads</option>${Object.entries(DB.heads).filter(h => h[0] !== '1').map(h => `<option value="${h[0]}">${h[0]}. ${esc(h[1])}</option>`).join('')}</select>` : ''}<span id="cnt" class="ref"></span></div><div class="tw"><table><thead><tr><th>Code</th><th>Description</th><th>Unit</th><th>Rate (Rs.)</th><th></th></tr></thead><tbody></tbody></table></div><p class="pg"><button id="more" class="sm">Show more</button></p>`;
-  const list = SRC[src].list(); let n = 60;
+const SRC_NAME = { S: 'JKSOR 2022', N: 'Non-SOR analysis', M: 'Market rate', B: 'Binder basic rate', X: 'Portal non-SOR', C: 'Carriage' };
+/* the master database: every source in one list; each row is [code, description, unit, rate, source] */
+const master = () => Object.keys(SRC).flatMap(k => SRC[k].list().map(x => [x[0], x[1], x[2], x[3], k]));
+function browser(root, onPick) {
+  root.innerHTML = `<div class="row pg"><input id="q" style="max-width:420px" placeholder="Search words or code, e.g. random rubble 1:6" aria-label="Search"><select id="sk" style="max-width:240px" aria-label="Source"><option value="">All sources</option>${Object.entries(SRC_NAME).map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select><select id="ch" style="max-width:300px" aria-label="Sub head"><option value="">All sub heads</option>${Object.entries(DB.heads).filter(h => h[0] !== '1').map(h => `<option value="${h[0]}">${h[0]}. ${esc(h[1])}</option>`).join('')}</select><span id="cnt" class="ref"></span></div><div class="tw"><table><thead><tr><th>Code</th><th>Description</th><th>Unit</th><th>Rate (Rs.)</th><th>Source</th><th></th></tr></thead><tbody></tbody></table></div><p class="pg"><button id="more" class="sm">Show more</button></p>`;
+  let list = master(), n = 60;
   const draw = () => {
-    const r = search(list, $('#q', root).value, $('#ch', root)?.value);
-    $('#cnt', root).textContent = r.length + ' items';
-    $('tbody', root).innerHTML = r.slice(0, n).map(x => `<tr><td><b>${esc(x[0])}</b></td><td>${esc(x[1])}</td><td>${esc(x[2])}</td><td class="n">${x[3] == null ? 'NA' : money(x[3])}</td><td class="c">${onPick ? `<button class="sm dk" data-p="${esc(x[0])}">Add</button>` : src === 'S' || src === 'N' || src === 'M' ? `<button class="sm" data-v="${esc(x[0])}">Details</button>` : ''}</td></tr>`).join('');
+    const r = search(list, $('#q', root).value, $('#ch', root).value).filter(x => !$('#sk', root).value || x[4] === $('#sk', root).value);
+    $('#cnt', root).textContent = r.length + ' items' + (EXTRA ? '' : ' (loading the portal items...)');
+    $('tbody', root).innerHTML = r.slice(0, n).map(x => { const key = x[4] + '|' + esc(x[0]); return `<tr><td><b>${esc(x[0])}</b></td><td>${esc(x[1])}</td><td>${esc(x[2])}</td><td class="n">${x[3] == null ? 'NA' : money(x[3])}</td><td>${SRC_NAME[x[4]]}</td><td class="c">${onPick ? `<button class="sm dk" data-p="${key}">Add</button>` : 'SNM'.includes(x[4]) ? `<button class="sm" data-v="${key}">Details</button>` : ''}</td></tr>`; }).join('');
     $('#more', root).classList.toggle('hide', r.length <= n);
   };
-  $('#q', root).oninput = () => { n = 60; draw(); }; if ($('#ch', root)) $('#ch', root).onchange = () => { n = 60; draw(); };
+  if (!EXTRA) loadExtra().then(() => { list = master(); draw(); }).catch(() => { $('#cnt', root).textContent += ' - the portal items could not be loaded'; });
+  const again = () => { n = 60; draw(); };
+  $('#q', root).oninput = again; $('#ch', root).onchange = again; $('#sk', root).onchange = again;
   $('#more', root).onclick = () => { n += 120; draw(); };
   $('tbody', root).onclick = ev => {
-    const p = ev.target.dataset.p, v = ev.target.dataset.v;
-    if (p) onPick(p, list.find(x => x[0] === p));
-    if (v) { if (v.startsWith('Sample ')) { const r = RAW.ra.find(x => 'Sample ' + x.c === v); open(v, `<p>${esc(r.d)}</p><div class="tw"><table><tr><th>Code</th><th>Component</th><th>Unit</th><th>Qty</th><th>Rate</th><th>Amount</th></tr>${r.rows.map(x => `<tr><td>${esc(x[0])}</td><td>${esc(x[1])}</td><td>${esc(x[2])}</td><td class="n">${x[3]}</td><td class="n">${money(x[4])}</td><td class="n">${money(x[3] * x[4])}</td></tr>`).join('')}<tr class="t"><td></td><td colspan="4">Rate adopted (after additions)</td><td class="n">${money(r.r)}</td></tr></table></div>`); }
-      else if (src === 'M') open(v, marketCard(DB.market[v])); else showAnalysis(src, v); }
+    const key = ev.target.dataset.p || ev.target.dataset.v; if (!key) return;
+    const i = key.indexOf('|'), sk = key.slice(0, i), code = key.slice(i + 1), v = code;
+    if (ev.target.dataset.p) return onPick(code, list.find(x => x[4] === sk && x[0] === code), sk);
+    if (v.startsWith('Sample ')) { const r = RAW.ra.find(x => 'Sample ' + x.c === v); open(v, `<p>${esc(r.d)}</p><div class="tw"><table><tr><th>Code</th><th>Component</th><th>Unit</th><th>Qty</th><th>Rate</th><th>Amount</th></tr>${r.rows.map(x => `<tr><td>${esc(x[0])}</td><td>${esc(x[1])}</td><td>${esc(x[2])}</td><td class="n">${x[3]}</td><td class="n">${money(x[4])}</td><td class="n">${money(x[3] * x[4])}</td></tr>`).join('')}<tr class="t"><td></td><td colspan="4">Rate adopted (after additions)</td><td class="n">${money(r.r)}</td></tr></table></div>`); }
+    else if (sk === 'M') open(v, marketCard(DB.market[v])); else showAnalysis(sk, v);
   };
   draw();
 }
 function picker(done) {
-  const d = open('Add an item', `<div class="tabs">${Object.entries(SRC).map(([k, s]) => `<button data-src="${k}">${s.name}</button>`).join('')}</div><div id="pk"></div>`);
-  const show = k => {
-    $$('[data-src]', d).forEach(b => b.classList.toggle('on', b.dataset.src === k));
-    browser($('#pk', d), k, (code, x) => {
+  const d = open('Add an item', '<p class="note">One master database: SOR 2022, Binder basic rates, non-SOR analyses, market rates, carriage and the portal non-SOR items. Use the Source box to narrow the search.</p><div id="pk"></div>');
+  browser($('#pk', d), (code, x, k) => {
       let it = { t: k, code, short: x[1].slice(0, 88), rows: [E.R('', 1, null, null, null)] };
       if (k === 'N') { if (code.startsWith('Sample ')) it = Object.assign(it, { t: 'C', desc: x[1], unit: x[2], rate: x[3] }); else if (own.ns[code]) model.ns[code] = structuredClone(own.ns[code]); }
       if (k === 'M' && own.mr[code]) model.mr[code] = structuredClone(own.mr[code]);
       if (k === 'C') it = Object.assign(it, { t: 'C', desc: x[1], unit: x[2], rate: x[3] });
+      if (k === 'X') { const m = extraMeta[code]; it = Object.assign(it, { t: 'C', desc: m.desc, unit: x[2], rate: x[3], short: m.desc.slice(0, 88), ref: m.sor ? 'Master database, ' + m.sor : 'Master database: median of ' + m.n + ' entries' }); if (m.n > 1) tell('The rate is the median of ' + m.n + ' entries made on the portal (usual range ' + money(m.lo) + ' to ' + money(m.hi) + '). It is a reference, not an approved rate. Check it before adopting.'); }
       if (k === 'S') { const s = DB.sor[code]; const [main, ...sub] = s[1].split(' — '), tail = sub.join(' — '); it.short = s[1].length <= 90 ? s[1] : tail ? main.slice(0, 48) + '… ' + tail.slice(-48) : s[1].slice(0, 88) + '…'; if (/^2\.(7|8|9)\./.test(code)) it.exc = 1; if (code === '2.11') it.fill = 1; }
       if (x[3] == null) tell('This item has no scheduled rate (NA). Type a rate for it in the estimate.');
       d.close(); done(it);
-    });
-  };
-  $$('[data-src]', d).forEach(b => b.onclick = () => show(b.dataset.src)); show('S');
+  });
 }
 const nextCode = (obj, pre) => { let i = 1; while (obj[pre + i]) i++; return pre + i; };
 function nsEditor(code, init) {
@@ -333,14 +341,10 @@ function mrEditor() {
 }
 
 /* ================= database ================= */
-let dbTab = 'S';
 function database() {
-  page(`<h2>Rate database</h2><p>JKSOR 2022: ${RAW.sor.items.length} rates · Binder basic rates: ${RAW.basic.length} · Market rates: ${Object.keys(DB.market).length}. Rates were read automatically from your PDF and Excel files.</p>
-  <div class="tabs">${Object.entries(SRC).map(([k, s]) => `<button data-d="${k}" class="${dbTab === k ? 'on' : ''}">${s.name}</button>`).join('')}</div>
-  <p class="row">${dbTab === 'M' ? '<button class="dk" id="am">+ Add market rate</button>' : ''}${dbTab === 'N' ? '<button class="dk" id="an">+ New rate analysis</button>' + Object.keys(own.ns).map(k => `<button class="sm" data-e="${k}">Edit ${k}</button>`).join('') : ''}${dbTab === 'M' || dbTab === 'N' ? '<button class="sm" id="ex">Export my rates</button><label class="btn sm" style="color:var(--g)">Import<input type="file" id="im" accept=".json" class="hide"></label>' : ''}</p>
-  ${dbTab === 'M' ? '<p class="note">The built-in market rates are 22 items analysed from supplier quotations in an earlier estimate. Check that quotations are still current before adopting them.</p>' : ''}<div id="br"></div>`);
-  $$('[data-d]').forEach(b => b.onclick = () => { dbTab = b.dataset.d; database(); });
-  browser($('#br'), dbTab);
+  page(`<h2>Master database</h2><p>One list for everything: JKSOR 2022 (${RAW.sor.items.length}), Binder basic rates (${RAW.basic.length}), non-SOR analyses, market rates (${Object.keys(DB.market).length}), carriage, and about 40,000 portal non-SOR items. Use the Source box to narrow it down. SOR rates are checked against your combined master file; portal items show the median of the entries made on the portal and are references, not approved rates.</p>
+  <p class="row"><button class="dk" id="am">+ Add market rate</button><button class="dk" id="an">+ New rate analysis</button>${Object.keys(own.ns).map(k => `<button class="sm" data-e="${k}">Edit ${k}</button>`).join('')}<button class="sm" id="ex">Export my rates</button><label class="btn sm" style="color:var(--g)">Import<input type="file" id="im" accept=".json" class="hide"></label></p><div id="br"></div>`);
+  browser($('#br'));
   if ($('#am')) $('#am').onclick = mrEditor;
   if ($('#an')) $('#an').onclick = () => nsEditor();
   $$('[data-e]').forEach(b => b.onclick = () => nsEditor(b.dataset.e));

@@ -22,8 +22,14 @@ Repository **Settings → Pages → Build and deployment → Deploy from a branc
 | `docs/js/engine.js` | Structure types, quantity take-off, rate analysis, carriage |
 | `docs/js/ai.js` | Describe-your-work engine |
 | `docs/js/excel.js` | Excel workbook with formulas |
-| `docs/data` | JKSOR rates, basic rates, analyses, carriage and market rates |
-| `build` | Scripts that read the source PDFs/Excel (as text) into `docs/data` |
+| `docs/data` | JKSOR rates, basic rates, analyses, carriage and market rates, and `extra.json` (the master database's extra items) |
+| `build` | Scripts that read the source PDFs/Excel (as text) into `docs/data`; `master.py` builds from the combined master CSV |
+
+## Master database
+
+The site has one **Master database** page and one "Add an item" search that cover every source at once: JKSOR 2022, Binder basic rates, non-SOR analyses, market rates, carriage and the portal non-SOR items. A Source box narrows the search.
+
+`JKPWD_SOR_NonSOR_2022_combined.csv` is the master file (SOR 2022, basic rates and the non-SOR entries made on the portal). It is not stored in this repository because of its size and because it carries user ids. `python3 build/master.py <csv>` does two things: (1) where the CSV has the same SOR code and wording as an item already on the site but a different rate, the CSV rate is applied to `docs/data/sor.json` (the changes are listed in `build/master_changes.txt`); (2) it writes `docs/data/extra.json`: non-SOR items seen at least twice (median rate and usual range) and SOR/basic-rate rows the site did not have. User ids are never copied. The CSV is a flat price list, so the carriage table, the Binder rate-analysis recipes and the market-rate workings still come from the Binder and the earlier estimate. Non-SOR medians come from portal entries and are references, not approved rates.
 
 ## Limits
 * Rates were extracted automatically from the PDFs. Check disputed figures against the printed schedule.

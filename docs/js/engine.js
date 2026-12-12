@@ -1158,7 +1158,7 @@ E.info = function (it, db, model) {
   }
   if (it.t === 'M') { const m = (model && model.mr && model.mr[it.code]) || db.market[it.code]; return m ? { desc: m.d, unit: m.u, rate: round(m.r), ref: 'Non-SOR (Market rate ' + it.code + ')', mat: null } : null; }
   if (it.t === 'B') { const x = db.basic[it.code]; return x ? { desc: x[1], unit: x[2], rate: E.nowRate(it.code, db, st), ref: 'Binder basic rate ' + it.code, mat: null } : null; }
-  if (it.t === 'C') return { desc: it.desc, unit: it.unit, rate: it.rate, ref: 'Own rate', mat: null };
+  if (it.t === 'C') return { desc: it.desc, unit: it.unit, rate: it.rate, ref: it.ref || 'Own rate', mat: null };
   return null;
 };
 
