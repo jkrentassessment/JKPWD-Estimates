@@ -4,7 +4,7 @@ A static website that frames civil estimates on J&K Schedule of Rates 2022 and A
 
 * **Describe your work**: an AI engine lists items and measurements; the site searches the database and does all arithmetic. Default engine: public free AI services that need no key. Also: Google Gemini with your own free key (can search the internet), another AI service with your key, or copy and paste.
 * **Quick calculators** (no AI or key): buildings, walls, drains, culverts, roads and road safety, tanks, sheds, roofing, repairs, flooring, ceilings, fencing, steps and dismantling.
-* **Excel download** ready for printing on A4: headings, bordered tables, live formulas, amount in words, signature blocks and page numbers.
+* **Excel download** in the layout of the NAMC detailed estimate: title rows, yellow JKSOR / non-SOR factor boxes, Sno / Description / Unit / Fact / No / Length / Width / Thickness / Qty / Rate / Factor / Amount / Remarks columns, item header with SOR reference, measurement rows, Total rows, civil total, and Junior Engineer / AEE / Executive Engineer line. A separate ABSTRACT sheet carries section totals, additions, contingencies, grand total and amount in words. Live formulas, A4 landscape, repeated header, items kept together across pages.
 * **Output**: Detailed Estimate and Rate Analysis of non-SOR items, on screen, in print and in Excel.
 
 Independent tool. Not an official website of the J&K Public Works Department.

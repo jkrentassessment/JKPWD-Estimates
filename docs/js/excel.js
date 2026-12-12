@@ -9,11 +9,11 @@ const f = (formula, result) => ({ formula, result: isFinite(result) ? result : 0
 
 /* Indian digit grouping: 12,34,567.00 */
 const INR = '[>=10000000]##\\,##\\,##\\,##0.00;[>=100000]##\\,##\\,##0.00;##,##0.00';
-const SCALE = 80, PAGE = Math.floor((595 - 1.15 * 72) / (SCALE / 100) * 0.95); /* printable height of A4 landscape, in sheet points */
+const SCALE = 80, pageOf = ws => Math.floor((595 - 1.15 * 72) / ((ws.pageSetup.scale || SCALE) / 100) * 0.95); /* printable height of A4 landscape, in sheet points */
 const HEAD = 'FFDDEBE8', SEC = 'FFF2EEDF', TOT = 'FFF4F8F7';
 
-function sheet(wb, name, widths, titles, work) {
-  const ws = wb.addWorksheet(name, { pageSetup: { paperSize: 9, orientation: 'landscape', scale: SCALE, fitToPage: false, horizontalCentered: true, margins: { left: 0.35, right: 0.3, top: 0.5, bottom: 0.65, header: 0.2, footer: 0.25 } }, views: [{ showGridLines: false }] });
+function sheet(wb, name, widths, titles, work, scale = SCALE) {
+  const ws = wb.addWorksheet(name, { pageSetup: { paperSize: 9, orientation: 'landscape', scale, fitToPage: false, horizontalCentered: true, margins: { left: 0.35, right: 0.3, top: 0.5, bottom: 0.65, header: 0.2, footer: 0.25 } }, views: [{ showGridLines: false }] });
   ws.columns = widths.map(width => ({ width }));
   if (titles) ws.pageSetup.printTitlesRow = titles;
   const w = String(work).replace(/\s+/g, ' ').slice(0, 90).replace(/&/g, '&&');
@@ -47,7 +47,7 @@ const fit = (ws, r, text, chars, min = 15.5, line = 14.4) => { const lines = Str
 const height = (ws, a, b) => { let h = 0; for (let i = a; i <= b; i++) h += ws.getRow(i).height || 15.5; return h; };
 /* start a new page before any block (first row, last row) that would be split; blocks longer than a page are left to flow */
 function paginate(ws, blocks, headRow) {
-  const rep = headRow ? ws.getRow(headRow).height || 30 : 0;
+  const PAGE = pageOf(ws), rep = headRow ? ws.getRow(headRow).height || 30 : 0;
   let used = height(ws, 1, blocks.length ? blocks[0][0] - 1 : 1);
   blocks.forEach(([a, b]) => {
     const h = height(ws, a, b);
@@ -92,7 +92,7 @@ E.workbook = function (ExcelJS, model, DB) {
   const wb = new ExcelJS.Workbook(); wb.creator = 'JKPWD ESTIMATES'; wb.calcProperties.fullCalcOnLoad = true;
   const secs = c.sections.filter(s => s.items.length), items = secs.flatMap(s => s.items);
   const dbm = Object.assign({}, DB, { market: Object.assign({}, DB.market, model.mr) });
-  const de = sheet(wb, 'DETAILED ESTIMATE', [6, 2, 52, 7, 7, 7, 9.5, 9.5, 10, 11, 12, 8.5, 16, 15], '5:5', model.title);
+  const de = sheet(wb, 'DETAILED ESTIMATE', [7.4, 3, 58, 7.3, 9.6, 7.4, 12.4, 11.4, 14.1, 14, 15, 11.8, 23, 24], '3:3', model.title, 63);
   const used = t => [...new Set(items.filter(x => x.t === t).map(x => x.code))];
   const rateRef = {};
 
@@ -159,30 +159,37 @@ E.workbook = function (ExcelJS, model, DB) {
     raBlocks.push([rr, end]); paginate(ra, raBlocks); ra.pageSetup.printArea = 'A1:F' + end;
   }
 
-  /* ---- DETAILED ESTIMATE ---- */
-  heading(de, 14, model, 'DETAILED ESTIMATE');
-  const nameRow = (r, text) => { de.mergeCells(r, 1, r, 11); const x = de.getCell(r, 1); x.value = text; x.font = { name: FONT, size: 12, bold: true }; x.alignment = { vertical: 'middle', wrapText: true }; };
-  nameRow(3, 'Name of work: ' + model.title);
-  const lab = (a, t) => { const x = de.getCell(a); x.value = t; x.font = { name: FONT, size: 9, bold: true }; x.alignment = { horizontal: 'right', vertical: 'middle', wrapText: true }; };
-  de.mergeCells('L3:M3'); lab('L3', 'Factor on JKSOR rates'); de.mergeCells('L4:M4'); lab('L4', 'Factor on Non-SOR rates');
-  [['N3', +st.factorS], ['N4', +st.factorN]].forEach(([a, v]) => { const x = de.getCell(a); x.value = v; x.numFmt = '0.0000'; x.font = { name: FONT, bold: true }; x.border = BOX; x.alignment = { horizontal: 'center', vertical: 'middle' }; x.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF2CC' } }; });
-  fit(de, 3, 'Name of work: ' + model.title, 105, 22, 16); de.getRow(4).height = 22;
-  put(de, 5, ['S.No', 'Description', , 'Unit', 'Fact', 'No', 'Length (m)', 'Width (m)', 'Height / Thick.', 'Qty', 'Rate (Rs.)', 'Factor', 'Amount (Rs.)', 'Remarks / SOR Ref.'], { bold: true, center: true, middle: true, fill: HEAD, height: 31 });
-  de.mergeCells('B5:C5');
+  /* ---- DETAILED ESTIMATE: same layout as the NAMC compiled estimate ---- */
+  const BODY = { bold: true, size: 14, center: true, middle: true };
+  const YEL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFF00' } };
+  de.views = [{ showGridLines: false, state: 'frozen', ySplit: 3, zoomScale: 70 }];
+  const top = (r, text, h) => {
+    de.mergeCells(r, 1, r, 11); const x = de.getCell(r, 1); x.value = text; x.font = { name: FONT, size: 14, bold: true }; x.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    for (let k = 1; k <= 11; k++) de.getCell(r, k).border = BOX;
+    de.getRow(r).height = h;
+  };
+  top(1, 'Detailed Estimate for ', 31.2); top(2, model.title, 39.75); fit(de, 2, model.title, 150, 39.75, 19.5);
+  [[1, 'Factor on JKSOR rates', +st.factorS], [2, 'Factor on Non-SOR rates', +st.factorN]].forEach(([r, t, v]) => {
+    const a = de.getCell(r, 12), b = de.getCell(r, 13);
+    a.value = t; a.font = { name: FONT, size: 9, bold: true }; b.value = v; b.numFmt = '0.0000'; b.font = { name: FONT, size: 13, bold: true };
+    [a, b].forEach(x => { x.fill = YEL; x.border = BOX; x.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; });
+  });
+  put(de, 3, ['Sno.', , 'Description', 'Unit', 'Fact ', 'No ', 'Length', 'Width', 'Thickness', 'Qty', 'Rate ', 'Factor', 'Amount', 'Remarks / SOR Ref.'], Object.assign({}, BODY, { height: 36 }));
   const fmtM = [, , , , '0.####', '0.###', Q3, Q3, '0.####', Q];
-  let r = 6; const at = {}, totals = [], blocks = [];
+  let r = 4; const at = {}, totals = [], blocks = [], secTotals = [];
+  const blank = (h = 18) => { put(de, r, [], Object.assign({}, BODY, { height: h })); r++; };
+  const lines = (t, chars) => String(t || '').split('\n').reduce((n, x) => n + wraps(x, chars), 0);
   secs.forEach((s, si) => {
-    let first = r;
-    put(de, r, [letter(si) + '.', s.name], { bold: true, fill: SEC, height: 18 }); de.mergeCells(r, 2, r, 14); r++;
+    let first = r; secTotals[si] = [];
+    put(de, r, [, , letter(si) + '.  ' + s.name], Object.assign({}, BODY, { height: 21.75 }));
+    de.getCell(r, 3).alignment = { horizontal: 'left', vertical: 'middle', wrapText: true }; fit(de, r, s.name, 48, 21.75, 19); r++;
+    blank();
     s.items.forEach((x, xi) => {
       if (xi) first = r;
-      const hr = r;
-      put(de, r, [f(`IF(E${r}="-",(COUNTIF($E$6:E${r},"-")),"")`, x.sno), x.desc, , x.unit, '-', , , , , , , , , x.ref]);
-      de.mergeCells(r, 2, r, 3); fit(de, r, x.desc, 62, 15.5, 14.4);
-      de.getCell(r, 1).alignment = { vertical: 'top', horizontal: 'center' };
-      de.getCell(r, 4).alignment = { vertical: 'top', horizontal: 'center' };
-      de.getCell(r, 5).font = { name: FONT, size: 8, color: { argb: 'FFFFFFFF' } }; /* marker used by the numbering formula */
-      de.getCell(r, 14).font = { name: FONT, size: 9 }; r++;
+      put(de, r, [f(`IF(E${r}="-",(COUNTIF($E$4:E${r},"-")),"")`, x.sno), , x.desc, x.unit, '-', , , , , , , , , x.ref], BODY);
+      de.getCell(r, 3).alignment = { horizontal: 'justify', vertical: 'middle', wrapText: true };
+      de.getCell(r, 5).font = { name: FONT, size: 10, bold: true }; de.getCell(r, 14).font = { name: FONT, size: 12, bold: true };
+      de.getRow(r).height = Math.min(405, Math.max(40, lines(x.desc, 42) * 19.2 + 6, lines(x.ref, 19) * 16 + 6)); r++;
       const s0 = r;
       x.rows.forEach(m => {
         let I = m.T, E_ = m.f;
@@ -191,40 +198,60 @@ E.workbook = function (ExcelJS, model, DB) {
           I = f((ex.join('+') || '0') + (fl.length ? '-(' + fl.join('+') + ')' : ''), c.surplus);
         } else if (m.link) I = f('J' + at[m.link], m.T);
         const q = E.rowQty(m);
-        put(de, r, [, m.d, , x.unit, E_, m.n, m.L, m.W, I, f(`PRODUCT(E${r}:I${r})`, q)], { fmt: fmtM }); de.mergeCells(r, 2, r, 3); fit(de, r, m.d, 64, 15.5, 14.4); de.getCell(r, 4).alignment = { vertical: 'top', horizontal: 'center' }; r++;
+        put(de, r, [, , m.d, x.unit, E_, m.n, m.L, m.W, I, f(`PRODUCT(E${r}:I${r})`, q)], Object.assign({}, BODY, { fmt: fmtM }));
+        de.getCell(r, 3).alignment = { horizontal: 'left', vertical: 'middle', wrapText: true }; de.getCell(r, 3).font = { name: FONT, size: 13, bold: true };
+        de.getRow(r).height = Math.max(25, lines(m.d, 46) * 17.5 + 6); r++;
       });
-      put(de, r, [], { height: 8 }); de.mergeCells(r, 2, r, 3); r++;
+      blank();
       let K = x.rate;
       const key = x.t + x.code;
       if (!x.overridden && rateRef[key]) K = f(`'RATE ANALYSIS NON-SOR'!F${rateRef[key]}`, x.rate);
-      const Lf = x.t === 'S' || x.t === 'B' || x.t === 'K' ? '$N$3' : '$N$4';
-      put(de, r, [, 'Total', , x.unit, , , , , , f(`SUM(J${s0}:J${r - 1})`, x.qty), K, f(Lf, x.factor), f(`J${r}*K${r}*L${r}`, x.amount), x.overridden ? 'Rate entered by hand' : ''], { bold: true, fill: TOT, height: 18, fmt: [, , , , , , , , , Q, INR, '0.0000', INR] });
-      de.mergeCells(r, 2, r, 3); de.getCell(r, 2).alignment = { horizontal: 'right', vertical: 'top', indent: 1 }; de.getCell(r, 4).alignment = { vertical: 'top', horizontal: 'center' };
-      at[x.sno] = r; totals.push('M' + r); blocks.push([first, r]); r++;
+      const Lf = x.t === 'S' || x.t === 'B' || x.t === 'K' ? '$M$1' : '$M$2';
+      put(de, r, [, , 'Total', x.unit, , , , , 'Total', f(`SUM(J${s0}:J${r - 2})`, x.qty), K, f(Lf, x.factor), f(`J${r}*K${r}*L${r}`, x.amount), x.overridden ? 'Rate entered by hand' : ''],
+        Object.assign({}, BODY, { height: 22, fmt: [, , , , , , , , , Q, N2, '0.0000', INR] }));
+      at[x.sno] = r; totals.push('M' + r); secTotals[si].push('M' + r); r++;
+      blank(); blocks.push([first, r - 1]);
     });
   });
-  const sumList = list => { const out = []; for (let i = 0; i < list.length; i += 25) out.push('SUM(' + list.slice(i, i + 25).join(',') + ')'); return out.join('+') || '0'; };
+  const sumList = (list, pre = '') => { const out = []; for (let i = 0; i < list.length; i += 25) out.push('SUM(' + list.slice(i, i + 25).map(x => pre + x).join(',') + ')'); return out.join('+') || '0'; };
   const foot = r;
-  const tl = (label, value, bold, fill) => {
-    put(de, r, [, , label, , , , , , , , , , value], { bold, fill, height: 19, middle: true, fmt: [, , , , , , , , , , , , INR] });
-    de.mergeCells(r, 1, r, 2); de.mergeCells(r, 3, r, 12); de.getCell(r, 3).alignment = { horizontal: 'right', vertical: 'middle', wrapText: true }; return r++;
-  };
-  const civ = tl('Total of items above (Rs.)', f(sumList(totals), c.civil), true);
-  const adds = [civ];
-  c.abstract.slice(1).forEach(a => adds.push(tl(a[0] + ' (Rs.)', a[2] ? f(`M${civ}*${a[2]}%`, a[1]) : a[1])));
-  const subT = adds.length > 1 ? tl('Sub total (Rs.)', f(adds.map(x => 'M' + x).join('+'), c.sub), true) : civ;
-  const cont = tl(`Add contingencies @ ${+st.cont}% (Rs.)`, f(`M${subT}*${+st.cont}%`, c.cont));
-  const gr = tl('GRAND TOTAL (Rs.)', f(`M${subT}+M${cont}`, c.grand), true, HEAD);
-  const say = tl('Say (Rs. in Lacs)', f(`ROUND(M${gr}/100000,2)`, E.round(c.grand / 1e5)), true, HEAD);
-  const words = wordsFormula(wb, `'DETAILED ESTIMATE'!M${gr}`, c.grand); words.result = E.words(c.grand);
-  put(de, r, [words], { bold: true, height: 20, middle: true }); de.mergeCells(r, 1, r, 14); r++;
-  const end = signatures(de, r + 1, [[2, 3], [6, 10], [13, 14]]);
-  blocks.push([foot, end]);
-  nameRow(4, textF(`"Estimated cost: Rs. "&TEXT(M${say},"0.00")&" lacs"`, 'Estimated cost: Rs. ' + (c.grand / 1e5).toFixed(2) + ' lacs'));
-  paginate(de, blocks, 5);
+  const line2 = (label, value, fmt) => { put(de, r, [, , , , , , , label, , , , , value], Object.assign({}, BODY, { height: 22, fmt: [, , , , , , , , , , , , fmt] })); de.mergeCells(r, 8, r, 11); return r++; };
+  const civ = line2('Total Cost of Civil Works (Rs.)', f(sumList(totals), c.civil), INR);
+  line2('Say (Rs. in Lacs)', f(`ROUND(M${civ}/100000,2)`, E.round(c.civil / 1e5)), '0.00');
+  r += 2;
+  put(de, r, [, , 'Junior Engineer', , , , 'Assistant Executive Engineer', , , , 'Executive Engineer'], { bold: true, size: 14, center: true, middle: true, noBorder: true, height: 24 });
+  de.mergeCells(r, 7, r, 9); de.mergeCells(r, 11, r, 13);
+  const end = r; blocks.push([foot, end]);
+  paginate(de, blocks, 3);
   de.pageSetup.printArea = 'A1:N' + end;
-  /* the estimate opens first; the analysis follows it */
-  de.orderNo = 0; if (ra) ra.orderNo = 1; wb.getWorksheet('WORDS').orderNo = 2;
+
+  /* ---- ABSTRACT: items by section, additions, contingencies, grand total in figures and words ---- */
+  const ab = sheet(wb, 'ABSTRACT', [8, 46, 34, 24], '3:3', model.title, 100);
+  ab.views = [{ showGridLines: false }];
+  const abTop = (r, text, h) => { ab.mergeCells(r, 1, r, 4); const x = ab.getCell(r, 1); x.value = text; x.font = { name: FONT, size: 14, bold: true }; x.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; for (let k = 1; k <= 4; k++) ab.getCell(r, k).border = BOX; ab.getRow(r).height = h; };
+  abTop(1, 'Abstract of Cost for ', 28); abTop(2, model.title, 36); fit(ab, 2, model.title, 88, 36, 19.5);
+  const AB = { bold: true, size: 13, middle: true };
+  put(ab, 3, ['S.No', 'Description of work', , 'Amount (Rs.)'], Object.assign({}, AB, { center: true, height: 30 })); ab.mergeCells(3, 2, 3, 3);
+  let q = 4; const s1 = q;
+  secs.forEach((s, si) => {
+    put(ab, q, [letter(si) + '.', s.name, , f(sumList(secTotals[si], "'DETAILED ESTIMATE'!"), s.items.reduce((a, x) => a + x.amount, 0))], Object.assign({}, AB, { height: 22, fmt: [, , , INR] }));
+    ab.mergeCells(q, 2, q, 3); ab.getCell(q, 1).alignment = { horizontal: 'center', vertical: 'middle' }; ab.getCell(q, 2).alignment = { vertical: 'middle', wrapText: true }; fit(ab, q, s.name, 76, 22, 17); q++;
+  });
+  const arow = (label, value, bold, fill) => { put(ab, q, [, label, , value], { bold, size: 13, middle: true, fill, height: 22, fmt: [, , , INR] }); ab.mergeCells(q, 2, q, 3); ab.getCell(q, 2).alignment = { horizontal: 'right', vertical: 'middle', wrapText: true }; fit(ab, q, label, 76, 22, 17); return q++; };
+  const abCiv = arow('Total of civil works (Rs.)', f(`SUM(D${s1}:D${q - 1})`, c.civil), true);
+  const adds = [abCiv];
+  c.abstract.slice(1).forEach(a => adds.push(arow(a[0] + ' (Rs.)', a[2] ? f(`D${abCiv}*${a[2]}%`, a[1]) : a[1])));
+  const subT = adds.length > 1 ? arow('Sub total (Rs.)', f(adds.map(x => 'D' + x).join('+'), c.sub), true) : abCiv;
+  const cont = arow(`Add contingencies @ ${+st.cont}% (Rs.)`, f(`D${subT}*${+st.cont}%`, c.cont));
+  const gr = arow('GRAND TOTAL (Rs.)', f(`D${subT}+D${cont}`, c.grand), true, HEAD);
+  arow('Say (Rs. in Lacs)', f(`ROUND(D${gr}/100000,2)`, E.round(c.grand / 1e5)), true, HEAD);
+  const words = wordsFormula(wb, `'ABSTRACT'!D${gr}`, c.grand); words.result = E.words(c.grand);
+  put(ab, q, [words], { bold: true, size: 13, middle: true, height: 24 }); ab.mergeCells(q, 1, q, 4); q++;
+  q += 2; ab.getRow(q).height = 24;
+  [['Junior Engineer', 1, 2, 'left'], ['Assistant Executive Engineer', 3, 3, 'center'], ['Executive Engineer', 4, 4, 'right']].forEach(([t, c1, c2, al]) => { if (c2 > c1) ab.mergeCells(q, c1, q, c2); const x = ab.getCell(q, c1); x.value = t; x.font = { name: FONT, size: 13, bold: true }; x.alignment = { horizontal: al, vertical: 'middle' }; });
+  ab.pageSetup.printArea = 'A1:D' + q; ab.pageSetup.fitToPage = true; ab.pageSetup.fitToWidth = 1; ab.pageSetup.fitToHeight = 1;
+  /* the estimate opens first, then its abstract, then the analysis */
+  de.orderNo = 0; ab.orderNo = 1; if (ra) ra.orderNo = 2; wb.getWorksheet('WORDS').orderNo = 3;
   return wb;
 };
 
