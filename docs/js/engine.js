@@ -45,7 +45,7 @@ E.analyse = function (def, db) {
 /* ---------- row / item helpers ---------- */
 const R = (d, n, L, W, T, f) => ({ d, f: f ?? null, n: n ?? null, L: L ?? null, W: W ?? null, T: T ?? null });
 E.R = R;
-E.rowQty = r => { const v = [r.f, r.n, r.L, r.W, r.T].filter(x => x !== null && x !== '' && x !== undefined); return v.length ? v.reduce((a, x) => a * (+x || 0), 1) : 0; };
+E.rowQty = r => { const has = x => x !== null && x !== '' && x !== undefined, v = [r.f, r.n, r.L, r.W, r.T].filter(has); return [r.n, r.L, r.W, r.T].some(has) ? v.reduce((a, x) => a * (+x || 0), 1) : 0; };
 const ded = (d, n, L, W, T) => R('Deduct ' + d, n, L, W, T, -1);
 function Builder() {
   const secs = []; let cur;
@@ -1206,6 +1206,13 @@ E.compute = function (model, db) {
 E.generate = function (id, params, db, settings) {
   const s = E.byId(id), out = s.build(params);
   return { id, params, facts: out.facts, mr: {}, area: out.area || null, per: out.per || null, sections: out.sections.filter(x => x.items.length || id === 'custom'), set: settings || E.settings(), ns: {} };
+};
+/* "Ready items": the usual items of this kind of work with the measurement lines left empty (deduction lines keep Fact -1) */
+E.generateBlank = function (id, params, db, settings) {
+  const m = E.generate(id, params, db, settings);
+  m.sections.forEach(sec => sec.items.forEach(it => { it.rows = it.rows.map(r => ({ d: r.d, f: r.f === -1 ? -1 : null, n: null, L: null, W: null, T: null })); }));
+  m.facts = []; m.area = null; m.per = null; m.blank = true;
+  return m;
 };
 E.index = function (raw) {
   const sor = {}; raw.sor.items.forEach(i => sor[i[0]] = i);

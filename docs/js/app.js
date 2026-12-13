@@ -92,7 +92,7 @@ function form(id) {
   <form id="frm" novalidate>
   <div class="card"><h3>Name of work</h3><div class="fields"><label>Name of work<input name="_title" value="${esc(st.title)}" placeholder="e.g. Construction of ${esc(s.name.toLowerCase())} at …"></label><label>Division / office<input name="_office" value="${esc(st.office)}" placeholder="e.g. PW(R&B) Division …"></label></div></div>
   ${s.groups.map(g => g.adv ? `<details class="card"><summary><b>${esc(g.title)}</b> (optional)</summary><div class="fields pg">${g.fields.map(field).join('')}</div></details>` : `<div class="card"><h3>${esc(g.title)}</h3><div class="fields">${g.fields.map(field).join('')}</div></div>`).join('')}
-  <div id="msg"></div><p class="row"><button class="pri" type="submit">Generate estimate</button><button type="button" id="rst">Reset values</button></p></form>`);
+  <div id="msg"></div><p class="row"><button class="pri" type="submit">Generate estimate from these sizes</button><button type="button" id="rdy">Ready items - I will enter the measurements</button><button type="button" id="rst">Reset values</button></p></form>`);
   const f = $('#frm');
   const read = () => {
     s.groups.forEach(g => g.fields.forEach(x => { const el = f.elements[x.k]; if (el) p[x.k] = x.type === 'check' ? el.checked : el.value; }));
@@ -101,16 +101,18 @@ function form(id) {
   const vis = () => s.groups.forEach(g => g.fields.forEach(x => { if (x.show) $(`[data-f="${x.k}"]`, f).classList.toggle('hide', !x.show(p)); }));
   f.oninput = f.onchange = () => { read(); vis(); }; vis();
   $('#rst').onclick = () => { delete formState[id]; if (model && model.id === id) formState[id] = { p: E.defaults(s), title: model.title, office: model.office }; form(id); };
-  f.onsubmit = async ev => {
-    ev.preventDefault(); read();
-    const bad = E.validate(s, p);
-    if (bad.length) { $('#msg').innerHTML = `<div class="err">Please check: ${bad.map(esc).join(', ')}.</div>`; return; }
+  const make = async blank => {
+    read();
+    if (!blank) { const bad = E.validate(s, p); if (bad.length) { $('#msg').innerHTML = `<div class="err">Please check: ${bad.map(esc).join(', ')}.</div>`; return; } }
     if (model && model.edited && !await ask('The current estimate has changes you made by hand. Generating again replaces it (saved copies are kept). Continue?')) return;
     const set = model ? structuredClone(model.set) : E.settings();
     if (model && model.id !== id) Object.assign(set, { elec: 0, phe: 0, lumps: [] });
-    let m; try { m = E.generate(id, structuredClone(p), DB, set); } catch (e) { console.error(e); $('#msg').innerHTML = '<div class="err">These sizes could not be worked out. Please check the values.</div>'; return; }
+    const q = structuredClone(p); if (blank) { const d = E.defaults(s); E.validate(s, q).length && s.groups.forEach(g => g.fields.forEach(x => { if (!E.validate({ groups: [{ fields: [x] }] }, q).length) return; q[x.k] = d[x.k]; })); }
+    let m; try { m = blank ? E.generateBlank(id, q, DB, set) : E.generate(id, q, DB, set); } catch (e) { console.error(e); $('#msg').innerHTML = '<div class="err">These sizes could not be worked out. Please check the values.</div>'; return; }
     m.title = st.title.trim() || s.name + ' estimate'; m.office = st.office.trim(); model = m; keep(); tab = 'de'; location.hash = 'est';
   };
+  f.onsubmit = ev => { ev.preventDefault(); make(false); };
+  $('#rdy').onclick = () => make(true);
 }
 
 /* ================= estimate ================= */
@@ -154,7 +156,7 @@ const printDE = c => `<div class="card doc">${head('DETAILED ESTIMATE')}<table><
  </table>${totalsHTML(c)}${SIGN}</div>`;
 function vDE(c) {
   const cell = (k, v, cls = 'num') => `<td class="${cls}"><input data-k="${k}" value="${esc(v ?? '')}" ${k === 'd' ? 'class="d"' : 'inputmode="decimal"'} aria-label="${k}"></td>`;
-  $('#body').innerHTML = `<p class="note">Yellow cells can be changed. Quantity = Fact × No × Length × Width × Thickness (blank cells are ignored; Fact −1 deducts). Carriage items are worked out automatically from the materials in each item.</p>` +
+  $('#body').innerHTML = (model.blank ? `<p class="note"><b>Ready items.</b> The usual items for this work are listed below with empty measurement lines. Type No, Length, Width and Thickness in the yellow cells; remove items you do not need, and add lines or items if required.</p>` : '') + `<p class="note">Yellow cells can be changed. Quantity = Fact × No × Length × Width × Thickness (blank cells are ignored; Fact −1 deducts). Carriage items are worked out automatically from the materials in each item.</p>` +
     c.sections.map((s, si) => `<div class="row"><h3 class="sec sp">${letter(si)}. ${esc(s.name)}</h3>${s.auto ? '' : `<button class="sm" data-add="${si}">+ Add item</button>`}</div>` + s.items.map((x, ii) => `<div class="item" data-s="${si}" data-i="${ii}"><header><b class="no">${x.sno}</b><div class="sp"><b>${esc(x.short)}</b> <span class="ref">${esc(x.ref)}</span><p class="ds cl" title="Show full description">${esc(x.desc)}</p></div>${s.auto ? '' : `${x.t === 'N' || x.t === 'M' ? '<button class="sm" data-an>Analysis</button>' : ''}<button class="sm x" data-rm>Remove</button>`}</header>
      <div class="tw"><table class="m"><tr><th>Measurement</th><th>Fact</th><th>No</th><th>Length</th><th>Width</th><th>Thickness</th><th>Qty</th>${s.auto ? '' : '<th></th>'}</tr>
      ${x.rows.map((r, ri) => s.auto ? `<tr><td class="p">${esc(r.d)}</td>${mRow(r)}</tr>` : `<tr data-r="${ri}">${cell('d', r.d, '')}${cell('f', r.f)}${cell('n', r.n)}${cell('L', r.L)}${cell('W', r.W)}${cell('T', r.T)}<td class="n p q">${num(E.rowQty(r))}</td><td class="c p"><button class="sm x" data-rr aria-label="Remove line">×</button></td></tr>`).join('')}</table></div>
